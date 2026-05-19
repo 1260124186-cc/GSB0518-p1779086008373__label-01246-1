@@ -359,17 +359,65 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    public void resetPassword(Long userId) {
-        SysUser user = userMapper.selectById(userId);
+    public void resetPassword(Long operatorUserId, Long targetUserId) {
+        // 1. 校验操作者是否具备 system:user:resetPwd 权限
+        List<Long> roleIds = userRoleMapper.selectList(
+                new LambdaQueryWrapper<SysUserRole>()
+                        .eq(SysUserRole::getUserId, operatorUserId))
+                .stream()
+                .map(SysUserRole::getRoleId)
+                .collect(Collectors.toList());
+        List<SysPermission> permissions = permissionService.getPermissionsByRoleIds(roleIds);
+        boolean hasResetPwdPermission = permissions.stream()
+                .anyMatch(p -> "system:user:resetPwd".equals(p.getPermCode()));
+        if (!hasResetPwdPermission) {
+            throw new BusinessException("无权执行重置密码操作");
+        }
+
+        // 2. 校验目标用户是否存在
+        SysUser user = userMapper.selectById(targetUserId);
         if (user == null) {
             throw new BusinessException("用户不存在");
         }
+
+        // 3. 校验目标用户是否在操作者的数据范围内
+        checkDataScope(operatorUserId, targetUserId, user);
+
+        // 4. 执行重置密码
         SysUser updateUser = new SysUser();
-        updateUser.setId(userId);
+        updateUser.setId(targetUserId);
         updateUser.setPassword(passwordEncoder.encode(DEFAULT_PASSWORD));
         updateUser.setLoginFailCount(0);
         updateUser.setAccountLocked(0);
         userMapper.updateById(updateUser);
-        log.info("重置用户密码: userId={}", userId);
+        log.info("重置用户密码: operatorUserId={}, targetUserId={}", operatorUserId, targetUserId);
+    }
+
+    /**
+     * 校验目标用户是否在操作者的数据范围内
+     */
+    private void checkDataScope(Long operatorUserId, Long targetUserId, SysUser targetUser) {
+        int scope = dataScopeService.getUserDataScope(operatorUserId);
+        if (scope == 1) {
+            return; // 全部数据，允许操作任何用户
+        }
+        if (scope == 4) {
+            // 仅本人数据，只能操作自己
+            if (!operatorUserId.equals(targetUserId)) {
+                throw new BusinessException("无权操作该用户");
+            }
+            return;
+        }
+        // scope == 2 或 scope == 3，按部门过滤
+        List<Long> visibleDeptIds = dataScopeService.getVisibleDeptIds(operatorUserId);
+        if (visibleDeptIds == null) {
+            return; // 全部数据
+        }
+        if (visibleDeptIds.isEmpty()) {
+            throw new BusinessException("无权操作该用户");
+        }
+        if (!visibleDeptIds.contains(targetUser.getDeptId())) {
+            throw new BusinessException("无权操作该用户");
+        }
     }
 }
