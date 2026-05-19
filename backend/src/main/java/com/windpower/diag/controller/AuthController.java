@@ -1,13 +1,19 @@
 package com.windpower.diag.controller;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.windpower.diag.aop.OperationLog;
 import com.windpower.diag.common.Result;
+import com.windpower.diag.entity.SysUser;
+import com.windpower.diag.mapper.SysUserMapper;
 import com.windpower.diag.service.AuthService;
+import com.windpower.diag.service.DataScopeService;
+import com.windpower.diag.service.PermissionService;
 import com.windpower.diag.util.IpUtil;
 import org.noear.solon.annotation.*;
 import org.noear.solon.core.handle.Context;
-import org.noear.solon.validation.annotation.NotBlank;
+import org.noear.solon.data.annotation.Ds;
 
+import java.util.List;
 import java.util.Map;
 
 @Controller
@@ -16,6 +22,12 @@ public class AuthController {
 
     @Inject
     private AuthService authService;
+    @Inject
+    private PermissionService permissionService;
+    @Inject
+    private DataScopeService dataScopeService;
+    @Ds
+    private SysUserMapper userMapper;
 
     @Post
     @Mapping("/login")
@@ -113,9 +125,40 @@ public class AuthController {
     @Post
     @Mapping("/reset-password")
     @OperationLog(module = "认证管理", operation = "重置密码")
-    public Result<Void> resetPassword(@Body Map<String, Object> params) {
-        Long userId = Long.valueOf(params.get("userId").toString());
-        authService.resetPassword(userId);
+    public Result<Void> resetPassword(@Body Map<String, Object> params, Context ctx) {
+        Long operatorUserId = (Long) ctx.attr("userId");
+        if (operatorUserId == null) {
+            return Result.fail(401, "未登录");
+        }
+        if (!permissionService.hasPermission(operatorUserId, "system:user:resetPwd")) {
+            return Result.fail(403, "无权重置密码权限");
+        }
+        Long targetUserId = Long.valueOf(params.get("userId").toString());
+        SysUser targetUser = userMapper.selectById(targetUserId);
+        if (targetUser == null) {
+            return Result.fail(400, "目标用户不存在");
+        }
+        if (!isUserInDataScope(operatorUserId, targetUser)) {
+            return Result.fail(403, "目标用户不在您的数据范围内");
+        }
+        authService.resetPassword(targetUserId);
         return Result.ok("密码已重置为默认密码: 123456", null);
+    }
+
+    private boolean isUserInDataScope(Long operatorUserId, SysUser targetUser) {
+        if (dataScopeService.isSelfOnly(operatorUserId)) {
+            return operatorUserId.equals(targetUser.getId());
+        }
+        List<Long> visibleDeptIds = dataScopeService.getVisibleDeptIds(operatorUserId);
+        if (visibleDeptIds == null) {
+            return true;
+        }
+        if (visibleDeptIds.isEmpty()) {
+            return operatorUserId.equals(targetUser.getId());
+        }
+        if (targetUser.getDeptId() == null) {
+            return operatorUserId.equals(targetUser.getId());
+        }
+        return visibleDeptIds.contains(targetUser.getDeptId());
     }
 }
