@@ -359,17 +359,43 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    public void resetPassword(Long userId) {
-        SysUser user = userMapper.selectById(userId);
-        if (user == null) {
-            throw new BusinessException("用户不存在");
+    public void resetPassword(Long operatorUserId, Long targetUserId) {
+        List<Long> operatorRoleIds = userRoleMapper.selectList(
+                new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, operatorUserId)
+        ).stream().map(SysUserRole::getRoleId).collect(Collectors.toList());
+
+        List<SysPermission> permissions = permissionService.getPermissionsByRoleIds(operatorRoleIds);
+        boolean hasResetPwdPerm = permissions.stream()
+                .anyMatch(p -> "system:user:resetPwd".equals(p.getPermCode()));
+        if (!hasResetPwdPerm) {
+            throw new BusinessException("无重置密码权限，需要 system:user:resetPwd 权限");
         }
+
+        SysUser targetUser = userMapper.selectById(targetUserId);
+        if (targetUser == null) {
+            throw new BusinessException("目标用户不存在");
+        }
+
+        if (!dataScopeService.isSelfOnly(operatorUserId)) {
+            List<Long> visibleDeptIds = dataScopeService.getVisibleDeptIds(operatorUserId);
+            if (visibleDeptIds != null) {
+                boolean inScope = visibleDeptIds.contains(targetUser.getDeptId());
+                if (!inScope && !operatorUserId.equals(targetUserId)) {
+                    throw new BusinessException("目标用户不在您的数据范围内，无法重置密码");
+                }
+            }
+        } else {
+            if (!operatorUserId.equals(targetUserId)) {
+                throw new BusinessException("您只能重置自己的密码");
+            }
+        }
+
         SysUser updateUser = new SysUser();
-        updateUser.setId(userId);
+        updateUser.setId(targetUserId);
         updateUser.setPassword(passwordEncoder.encode(DEFAULT_PASSWORD));
         updateUser.setLoginFailCount(0);
         updateUser.setAccountLocked(0);
         userMapper.updateById(updateUser);
-        log.info("重置用户密码: userId={}", userId);
+        log.info("重置用户密码: operatorUserId={}, targetUserId={}", operatorUserId, targetUserId);
     }
 }
