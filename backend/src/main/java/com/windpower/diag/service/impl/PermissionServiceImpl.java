@@ -4,8 +4,10 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.windpower.diag.common.BusinessException;
 import com.windpower.diag.entity.SysPermission;
 import com.windpower.diag.entity.SysRolePermission;
+import com.windpower.diag.entity.SysUserRole;
 import com.windpower.diag.mapper.SysPermissionMapper;
 import com.windpower.diag.mapper.SysRolePermissionMapper;
+import com.windpower.diag.mapper.SysUserRoleMapper;
 import com.windpower.diag.service.PermissionService;
 import org.noear.solon.annotation.Component;
 import org.noear.solon.annotation.Inject;
@@ -25,6 +27,8 @@ public class PermissionServiceImpl implements PermissionService {
     private SysPermissionMapper permissionMapper;
     @Ds
     private SysRolePermissionMapper rolePermissionMapper;
+    @Ds
+    private SysUserRoleMapper userRoleMapper;
 
     @Override
     public List<SysPermission> getPermissionTree() {
@@ -117,5 +121,23 @@ public class PermissionServiceImpl implements PermissionService {
         wrapper.eq(SysPermission::getStatus, 1);
         wrapper.orderByAsc(SysPermission::getSortOrder);
         return permissionMapper.selectList(wrapper);
+    }
+
+    @Override
+    public boolean hasPermission(Long userId, String permCode) {
+        if (userId == null || permCode == null || permCode.isBlank()) {
+            return false;
+        }
+        LambdaQueryWrapper<SysUserRole> urWrapper = new LambdaQueryWrapper<>();
+        urWrapper.eq(SysUserRole::getUserId, userId);
+        List<Long> roleIds = userRoleMapper.selectList(urWrapper).stream()
+                .map(SysUserRole::getRoleId)
+                .collect(Collectors.toList());
+        if (roleIds.isEmpty()) {
+            return false;
+        }
+        List<SysPermission> permissions = getPermissionsByRoleIds(roleIds);
+        return permissions.stream()
+                .anyMatch(p -> permCode.equals(p.getPermCode()));
     }
 }

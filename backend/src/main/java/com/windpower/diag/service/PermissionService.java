@@ -10,4 +10,5 @@ public interface PermissionService {
     void update(SysPermission permission);
     void delete(Long id);
     List<SysPermission> getPermissionsByIds(List<Long> ids);
+    boolean hasPermission(Long userId, String permCode);
 }
