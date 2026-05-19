@@ -113,9 +113,13 @@ public class AuthController {
     @Post
     @Mapping("/reset-password")
     @OperationLog(module = "认证管理", operation = "重置密码")
-    public Result<Void> resetPassword(@Body Map<String, Object> params) {
-        Long userId = Long.valueOf(params.get("userId").toString());
-        authService.resetPassword(userId);
+    public Result<Void> resetPassword(@Body Map<String, Object> params, Context ctx) {
+        Long operatorUserId = (Long) ctx.attr("userId");
+        if (operatorUserId == null) {
+            return Result.fail(401, "未登录");
+        }
+        Long targetUserId = Long.valueOf(params.get("userId").toString());
+        authService.resetPassword(operatorUserId, targetUserId);
         return Result.ok("密码已重置为默认密码: 123456", null);
     }
 }

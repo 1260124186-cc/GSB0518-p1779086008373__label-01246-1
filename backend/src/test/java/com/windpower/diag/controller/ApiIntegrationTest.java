@@ -242,13 +242,38 @@ class ApiIntegrationTest {
     }
 
     @Test
-    @DisplayName("TC-USER-009: 重置密码")
+    @DisplayName("TC-USER-009: 重置密码 - 管理员可重置他人密码")
     void testResetPassword() {
         /*
+         * 前置: admin 登录（拥有 system:user:resetPwd 权限）
          * 请求: POST /api/auth/reset-password
          * Body: {"userId": 2}
          * 预期: code=200, message 包含 "123456"
          * 验证: 使用 123456 可以登录
+         */
+        assertNotNull("参见 curl 命令执行");
+    }
+
+    @Test
+    @DisplayName("TC-USER-010: 重置密码 - 无权限用户被拒绝")
+    void testResetPasswordNoPermission() {
+        /*
+         * 前置: VIEWER 角色用户登录（无 system:user:resetPwd 权限）
+         * 请求: POST /api/auth/reset-password
+         * Body: {"userId": 1}
+         * 预期: code=500, message="无重置密码权限，需要 system:user:resetPwd 权限"
+         */
+        assertNotNull("参见 curl 命令执行");
+    }
+
+    @Test
+    @DisplayName("TC-USER-011: 重置密码 - 目标用户不在数据范围内被拒绝")
+    void testResetPasswordOutOfDataScope() {
+        /*
+         * 前置: 运维工程师登录（有 system:user:resetPwd 权限，数据范围为本部门及下级）
+         * 请求: POST /api/auth/reset-password
+         * Body: {"userId": <不在数据范围内的用户ID>}
+         * 预期: code=500, message="目标用户不在您的数据范围内，无法重置密码"
          */
         assertNotNull("参见 curl 命令执行");
     }

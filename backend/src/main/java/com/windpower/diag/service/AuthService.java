@@ -12,5 +12,5 @@ public interface AuthService {
     void resendVerifyEmail(String email);
     Map<String, Object> getUserInfo(Long userId);
     void changePassword(Long userId, String oldPassword, String newPassword);
-    void resetPassword(Long userId);
+    void resetPassword(Long operatorUserId, Long targetUserId);
 }
